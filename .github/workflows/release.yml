@@ -49,7 +49,7 @@ jobs:
           # leg gets away with one runner because its natives are universal binaries (node-hid
           # is lipo'd from the vendored prebuilds before packing).
           BASE='[
-            {"leg":"mac","os":"macos-latest","platform":"darwin","args":"--mac"},
+            {"leg":"mac","os":"macos-15","platform":"darwin","args":"--mac"},
             {"leg":"win-x64","os":"windows-2022","platform":"win32","args":"--win nsis --x64"},
             {"leg":"win-arm64","os":"windows-11-arm","platform":"win32","args":"--win nsis --arm64"},
             {"leg":"linux-x64","os":"ubuntu-22.04","platform":"linux","args":"--linux AppImage deb rpm --x64"},
