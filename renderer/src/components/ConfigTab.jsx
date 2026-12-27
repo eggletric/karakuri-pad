@@ -857,7 +857,7 @@ export function ConfigTab() {
                         }
                     >
                         <div className="cfg-field">
-                            <label className="cfg-label">
+                            <label className="cfg-label cfg-label--heading">
                                 {t("config.modeLabel")}
                             </label>
                             <div style={{ display: "flex", gap: 14, padding: "9px 0 4px 12px", flexWrap: "nowrap", whiteSpace: "nowrap" }}>
@@ -912,10 +912,22 @@ export function ConfigTab() {
                                     </div>
                                 </div>
                                 <div className="cfg-field">
+                                    <label className="cfg-label cfg-label--heading" style={{ marginBottom: 8 }}>
+                                        {t("config.usbModeLabel")}
+                                    </label>
+                                    {/* One select grouped by what the dongle plugs into (only the
+                                        selected flavour's detail is shown below), with the tester
+                                        on the same row */}
                                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                                        <label className="cfg-label" style={{ margin: 0 }}>
-                                            {t("config.usbModeLabel")}
-                                        </label>
+                                        <div style={{ flex: "0 1 240px", minWidth: 0 }}>
+                                            <CustomSelect
+                                                dense
+                                                value={usbMode}
+                                                onChange={setUsbMode}
+                                                options={usbModeSelectOptions}
+                                                aria-label="Gamepad mode"
+                                            />
+                                        </div>
                                         {/* The dongle is a USB device on the PC side, so it can be tested directly over WebHID */}
                                         <button
                                             className="btn btn--sm"
@@ -923,17 +935,6 @@ export function ConfigTab() {
                                         >
                                             {t("config.dongleTestButton")}
                                         </button>
-                                    </div>
-                                    {/* One select grouped by what the dongle plugs into; only the
-                                        selected flavour's detail is shown below */}
-                                    <div style={{ maxWidth: 240, paddingTop: 8 }}>
-                                        <CustomSelect
-                                            dense
-                                            value={usbMode}
-                                            onChange={setUsbMode}
-                                            options={usbModeSelectOptions}
-                                            aria-label="Gamepad mode"
-                                        />
                                     </div>
                                     <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-dim)", lineHeight: 1.6 }}>
                                         {t(usbMode === "ds4" ? "config.usbModeDs4Desc"

@@ -3323,6 +3323,13 @@ textarea.form-control--sm {
     margin-top: 5px;
 }
 
+/* A label that heads a group of settings (mode, gamepad type): an accent bar on its left */
+.cfg-label--heading {
+    padding-left: 9px;
+    border-left: 3px solid var(--accent);
+    line-height: 1.25;
+}
+
 /* The checklist in the error modal. The UA default bullets look out of place, so each item
    gets a small accent dot and stays on one line (no wrapping) */
 .cfg-error-checks {
