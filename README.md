@@ -1,46 +1,98 @@
 # Karakuri Pad
 
-An Electron app that turns a Raspberry Pi Pico W / Pico 2 W into a Nintendo Switch
-controller, driving **button input, macros and controller passthrough over Bluetooth
-(BLE) or Wi-Fi**.
+**Turn a Raspberry Pi Pico W (a few dollars) into a wireless adapter for the Switch 2
+Pro Controller** — use it on PC / Mac with gyro and rumble, or on the Switch 2 itself with macros and
+multi-button GL / GR paddles. The controller stays unmodified, and once the Pico is
+flashed no app has to be running.
 
-- Drive the console directly from the on-screen controller UI
-- Build macros by drag & drop and loop them (for idle farming)
-- **Record Pro Controller input** and turn it into a macro (timing is reproduced too)
-- **Switch 2 Pro Controller (BLE) support** — both recording and passthrough
-- Passthrough: forward your own controller input straight to the console
-- Connect to the Pico over Bluetooth (default, no router needed) or Wi-Fi (TCP)
-- **Dongle mode**: turn a Pro Controller 2 into a USB gamepad for PC / Mac or the
-  Switch itself (SInput / DualShock 4 / Switch / Pro Controller). Once flashed no app
-  is needed. Gyro and rumble keep working in every identity except Switch, C/GL/GR are
-  supported everywhere (assignable where the identity lacks them), and a standalone
-  macro recorder records and replays input on the controller alone
-- Firmware flashing and connection setup are done inside the app
-- The UI is available in Japanese and English (toggle at the bottom left; defaults to
-  the OS language)
+The same Pico and the same app can also **drive a Switch from your PC**: an on-screen
+controller, drag & drop macros, and input recording.
+
+| I want to… | Use | App needed while playing? |
+|---|---|---|
+| Use my Pro Controller 2 on PC / Mac | [Pro Controller 2 adapter](#pro-controller-2-adapter) | No |
+| Add macros and GL / GR combos to my Pro Controller 2 on Switch 2 | [Pro Controller 2 adapter](#pro-controller-2-adapter) | No |
+| Control or automate a Switch from my PC | [Switch automation](#switch-automation-from-your-pc) | Yes |
 
 The firmware lives in a separate repository:
 [karakuri-firmware](https://github.com/eggletric/karakuri-firmware)
+
+## Pro Controller 2 adapter
+
+The Pico plugs into a USB port and shows up as a gamepad; the Pro Controller 2 connects
+to it over Bluetooth. (In the app this is the **Dongle** mode.)
+
+**On PC / Mac**
+
+- The Pro Controller 2 cannot pair wirelessly with a PC or Mac as a gamepad — through
+  the Pico it can
+- Gyro and rumble work, and C / GL / GR are usable buttons
+
+**On Switch 2 (and Switch)**
+
+- **Standalone macros**: record and loop-play input from the controller alone — 8 slots,
+  up to 90 seconds each, with vibration cues instead of a screen
+- **GL / GR as button combos**: assign any set of buttons to each paddle and they fire
+  together on one press
+- HD rumble and gyro are passed through untouched (Pro Controller 2 type)
+- Nothing is opened, soldered or modified on the controller
+
+Both features work in every gamepad type, so they are available on PC / Mac as well.
+
+Pick the gamepad type that matches what the Pico is plugged into:
+
+| Plugged into | Gamepad type | Gyro | Rumble |
+|---|---|---|---|
+| PC / Mac | SInput | Yes | Yes |
+| PC / Mac (the safe choice for Steam) | DualShock 4 | Yes | Yes |
+| Switch / Switch 2 | Pro Controller | Yes | Strength only |
+| Switch / Switch 2 | HORI-compatible pad | No | No |
+| Switch 2 only | Pro Controller 2 | Yes | HD rumble |
+
+**Setup**
+
+1. **Install tab**: connect the Pico in BOOTSEL mode and flash the firmware
+   (Pico W / Pico 2 W are detected automatically)
+2. **Config tab**: choose **Dongle**, pick the gamepad type, and write the settings
+3. Plug the Pico into the PC or console and hold the controller's sync button to connect
+   (leave the sticks alone while it connects)
+
+From here on the app is only needed to change settings. The in-app "How to use" guide
+covers the macro and GL / GR gestures.
+
+## Switch automation from your PC
+
+The Pico plugs into the Switch as a controller, and the app talks to it over Bluetooth
+(default, no router needed) or Wi-Fi.
+
+- Drive the console directly from the on-screen controller UI
+- Build macros by drag & drop and loop them (for idle farming)
+- **Record Pro Controller input** and turn it into a macro (timing is reproduced too) —
+  Pro Controller over USB or Pro Controller 2 over Bluetooth
+- Passthrough: forward your own controller input straight to the console
+- Screen preview from an HDMI capture device
+
+**Setup**
+
+1. **Install tab**: connect the Pico in BOOTSEL mode and flash the firmware
+2. **Config tab**: set the mode over USB serial (Bluetooth by default; the device name
+   can be changed too. For Wi-Fi, set the SSID / password / static IP)
+3. Connect the Pico to the Switch and connect from the bar at the top right (over
+   Bluetooth, just pick the device from the scan results)
+4. Drive it from the Controller / Macro tabs
 
 ## Requirements
 
 | | |
 |---|---|
-| Raspberry Pi Pico W or Pico 2 W | Required. Connects to the console over USB |
-| 2.4GHz Wi-Fi | Optional. Only for Wi-Fi connections (PC and Pico on the same LAN). Not needed over Bluetooth |
-| Switch Pro Controller (USB) / Switch 2 Pro Controller (BLE) | Optional. Used for recording and passthrough |
+| Raspberry Pi Pico W or Pico 2 W | Required. Plugs into the console or PC over USB |
+| Switch 2 Pro Controller | Required for the adapter. Optional for automation (recording and passthrough) |
+| Switch Pro Controller (USB) | Optional. Recording and passthrough in automation; not supported by the adapter |
+| 2.4GHz Wi-Fi | Optional. Only for Wi-Fi connections in automation (PC and Pico on the same LAN) |
 | HDMI capture device | Optional. Used for the screen preview |
 
-## Setup
-
-1. **Install tab**: connect the Pico in BOOTSEL mode and flash the firmware
-   (Pico W / Pico 2 W are detected automatically)
-2. **Config tab**: set the mode over USB serial (Bluetooth by default; the device name
-   can be changed too. For Wi-Fi, set the SSID / password / static IP; for dongle mode,
-   set the USB identity, the C/GL/GR mapping and the standalone macro recorder)
-3. Connect the Pico to the Switch and connect from the bar at the top right (over
-   Bluetooth, just pick the device from the scan results)
-4. Drive it from the Controller / Macro tabs
+The app's UI is available in Japanese and English (toggle at the bottom left; defaults to
+the OS language).
 
 ## Installation
 
