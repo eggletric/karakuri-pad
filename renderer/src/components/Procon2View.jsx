@@ -51,7 +51,7 @@ function Btn({ x, y, w = 27, h = 27, shape = "round", label, on, rotate = 0, pic
     const { cls, props } = pickProps(picker, code);
     return (
         <span
-            className={`p2v-el p2v-btn p2v-btn--${shape}${on ? " is-on" : ""}${cls}`}
+            className={`p2v-el p2v-btn p2v-btn--${shape}${on ? " is-on" : ""}${on === "mapped" ? " is-mapped" : ""}${cls}`}
             style={{
                 left: x,
                 top: y,
@@ -76,7 +76,7 @@ function Stick({ x, y, pos, pressed, picker, code }) {
     const { cls, props } = pickProps(picker, code);
     return (
         <span
-            className={`p2v-el p2v-stick${pressed ? " is-on" : ""}${cls}`}
+            className={`p2v-el p2v-stick${pressed ? " is-on" : ""}${pressed === "mapped" ? " is-mapped" : ""}${cls}`}
             style={{ left: x, top: y, width: size, height: size }}
             {...props}
         >
@@ -93,11 +93,12 @@ function Stick({ x, y, pos, pressed, picker, code }) {
 }
 
 // The D-Pad. A centre plus four arms make the same cross shape as the hardware
-function Dpad({ x, y, dirs, picker }) {
+function Dpad({ x, y, dirs, mapped, picker }) {
     const arm = (dir) => {
         const { cls, props } = pickProps(picker, dir);
+        const lit = dirs.has(dir);
         return {
-            className: `p2v-dpad__arm p2v-dpad__arm--${dir.toLowerCase()}${dirs.has(dir) ? " is-on" : ""}${cls}`,
+            className: `p2v-dpad__arm p2v-dpad__arm--${dir.toLowerCase()}${lit ? " is-on" : ""}${lit && mapped?.has(dir) ? " is-mapped" : ""}${cls}`,
             ...props,
         };
     };
@@ -131,17 +132,19 @@ function Shoulder({ d, w, label, lx, ly, on, picker }) {
     const { cls, props } = pickProps(picker, label);
     return (
         <g className={`p2v-hit${cls}`} {...props}>
-            <path className={`p2v-shoulder-border${on ? " is-on" : ""}`} d={d} strokeWidth={w + 2.5} />
+            <path className={`p2v-shoulder-border${on ? " is-on" : ""}${on === "mapped" ? " is-mapped" : ""}`} d={d} strokeWidth={w + 2.5} />
             <path className="p2v-shoulder-fill" d={d} strokeWidth={w} />
-            <text className={`p2v-shoulder-label${on ? " is-on" : ""}`} x={lx} y={ly}>
+            <text className={`p2v-shoulder-label${on ? " is-on" : ""}${on === "mapped" ? " is-mapped" : ""}`} x={lx} y={ly}>
                 {label}
             </text>
         </g>
     );
 }
 
-export function Procon2View({ buttons, dpad, sticks, selectable, onToggle }) {
-    const on = (code) => buttons.has(code);
+// mapped (optional Set of codes): pressed elements in it are drawn in the "mapped" colour,
+// i.e. lit because a GL/GR assignment produced them rather than the button itself.
+export function Procon2View({ buttons, dpad, sticks, selectable, onToggle, mapped }) {
+    const on = (code) => (!buttons.has(code) ? false : mapped?.has(code) ? "mapped" : true);
     const dirs = dpad instanceof Set ? dpad : new Set(dpad ? [dpad] : []);
     // One object shared by every element, so an ordinary render allocates nothing extra
     const picker = selectable instanceof Set
@@ -201,7 +204,7 @@ export function Procon2View({ buttons, dpad, sticks, selectable, onToggle }) {
             <Btn x={332} y={140} label="B" on={on("B")} picker={picker} code="B" />
 
             {/* Bottom row: D-Pad / C (between the D-Pad and the right stick) / right stick */}
-            <Dpad x={165} y={162} dirs={dirs} picker={picker} />
+            <Dpad x={165} y={162} dirs={dirs} mapped={mapped} picker={picker} />
             <Btn x={220} y={190} w={18} h={18} label="C" on={on("C")} picker={picker} code="C" />
             <Stick x={275} y={162} pos={sticks.R} pressed={on("RSTICK")} picker={picker} code="RSTICK" />
 

@@ -83,6 +83,9 @@ if (import.meta.env.DEV && typeof window !== "undefined" && !window.pico) {
         glmap: "none",
         grmap: "none",
         macro: "on",
+        // Set either to null to emulate firmware without usbmode=procon2
+        p2fw: "2.1.4",
+        p2dsp: "0.2.3",
     };
 
     window.picoSerial = {
@@ -127,6 +130,9 @@ if (import.meta.env.DEV && typeof window !== "undefined" && !window.pico) {
                             ? ""
                             : `glmap=${c.glmap}\ngrmap=${c.grmap}\n`) +
                         `macro=${c.macro}\n` +
+                        (c.p2fw == null || c.p2dsp == null
+                            ? ""
+                            : `p2fw=${c.p2fw}\np2dsp=${c.p2dsp}\n`) +
                         "none\n[CFG] CURRENT END\n",
                     window.__mockCfgDelayMs ?? 30
                 );
@@ -146,8 +152,11 @@ if (import.meta.env.DEV && typeof window !== "undefined" && !window.pico) {
     // Stands in for the on-disk cache under userData/firmware
     const mockFirmwareCache = {};
     window.picoFirmware = {
+        // window.__mockInstall = "bootsel" (default) | "running" | "none" picks what is plugged in
         detect: () =>
-            ok({
+            (window.__mockInstall || "bootsel") !== "bootsel"
+                ? ok({ connected: false, mountPath: "", candidates: [], message: "", usbDetected: false, family: "", boardId: "", boardLabel: "" })
+                : ok({
                 connected: true,
                 mountPath: "/Volumes/RP2350",
                 candidates: [
@@ -167,6 +176,12 @@ if (import.meta.env.DEV && typeof window !== "undefined" && !window.pico) {
                 boardId: "RP2350",
                 boardLabel: "Pico 2 W (RP2350)",
             }),
+        runningPorts: () => ok(window.__mockInstall === "running" ? [{ path: "/dev/mock" }] : []),
+        // The 1200 bps touch: the mock device is in BOOTSEL a moment later
+        enterBootloader: () => {
+            setTimeout(() => { window.__mockInstall = "bootsel"; }, 1500);
+            return ok({ path: "/dev/mock" });
+        },
         fetchLatest: () =>
             ok({
                 version: "v0.9.9",

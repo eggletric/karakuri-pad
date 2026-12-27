@@ -78,6 +78,8 @@ export function InstallTab() {
     const [usbDetected, setUsbDetected] = useState(false);
     const [detectedFamily, setDetectedFamily] = useState("");
     const [boardLabel, setBoardLabel] = useState("");
+    // Devices running Karakuri Firmware: these can be sent into BOOTSEL from here
+    const [runningPorts, setRunningPorts] = useState([]);
 
     const refreshCache = useCallback(async () => {
         if (!firmwareBridge?.listCache) return {};
@@ -97,22 +99,11 @@ export function InstallTab() {
         refreshCache();
     }, [refreshCache]);
 
-    const clearCache = useCallback(async () => {
-        if (!firmwareBridge?.deleteCache) return;
-        try {
-            await firmwareBridge.deleteCache({});
-            setStatus(t("install.cacheDeleted"));
-        } catch (e) {
-            console.error(e);
-            setStatus(e?.message || String(e));
-        } finally {
-            refreshCache();
-        }
-    }, [firmwareBridge, refreshCache, t]);
-
     // Looks up the latest release tag (no board needed) and downloads only the generations whose
-    // saved copy is missing or older. A locally imported UF2 is never replaced by this.
-    const checkLatestFirmware = useCallback(async () => {
+    // saved copy is missing or older. A locally imported UF2 is kept by the automatic check
+    // and replaced only when asked for (replaceLocal: the "check for the latest" link), which
+    // is the way back from a local UF2 to the released one.
+    const checkLatestFirmware = useCallback(async (replaceLocal = false) => {
         if (!firmwareBridge) {
             setStatus(t("install.electronOnly"));
             return;
@@ -139,11 +130,11 @@ export function InstallTab() {
             for (const family of families) {
                 if (!assets[family]?.downloadUrl) continue;
                 const entry = current[family];
-                if (entry?.source === "local") {
+                if (entry?.source === "local" && !replaceLocal) {
                     keptLocal.push(BOARD_LABELS[family]);
                     continue;
                 }
-                if (isNewerVersion(version, entry?.version)) toFetch.push(family);
+                if (entry?.source === "local" || isNewerVersion(version, entry?.version)) toFetch.push(family);
             }
 
             if (!toFetch.length) {
@@ -225,6 +216,9 @@ export function InstallTab() {
                 }
 
                 setDevicePath(nextPath || "");
+
+                const running = (await firmwareBridge.runningPorts?.()) || [];
+                if (!cancelled) setRunningPorts(running);
             } catch (e) {
                 console.error(e);
                 if (!cancelled) setDeviceConnected(false);
@@ -257,23 +251,46 @@ export function InstallTab() {
     };
 
     const cachedEntry = detectedFamily ? cache?.[detectedFamily] : null;
+    const hasAnyCache = FAMILIES.some((family) => cache?.[family]);
+    // A running device is updated in place; one already in BOOTSEL takes precedence
+    const canUpdateRunning = !deviceConnected && runningPorts.length > 0;
+
+    // Sends the running device into BOOTSEL and waits for its drive. The board generation
+    // is only known once the bootloader is up.
+    const switchToBootsel = async () => {
+        setStatus(t("install.switchingToBootsel"));
+        await firmwareBridge.enterBootloader({ path: runningPorts[0]?.path });
+        const deadline = Date.now() + 20000;
+        while (Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            const res = await firmwareBridge.detect();
+            if (res?.connected && res?.family && res?.mountPath) return res;
+        }
+        throw new Error(t("install.bootselTimeout"));
+    };
 
     const handleInstall = async () => {
         if (!firmwareBridge) {
             setStatus(t("install.installElectronOnly"));
             return;
         }
-        if (!cachedEntry) {
-            setStatus(t("install.noFirmwareDownloaded"));
-            return;
-        }
         setInstalling(true);
-        setStatus(t("install.installing", { board: boardLabel || t("install.bootselDrive") }));
         try {
-            await firmwareBridge.install({
-                mountPath: devicePath,
-                family: detectedFamily,
-            });
+            let mountPath = devicePath;
+            let family = detectedFamily;
+            let label = boardLabel;
+            if (canUpdateRunning) {
+                const res = await switchToBootsel();
+                mountPath = res.mountPath;
+                family = res.family;
+                label = res.boardLabel || BOARD_LABELS[family] || "";
+            }
+            if (!cache?.[family]) {
+                setStatus(t("install.noFirmwareDownloaded"));
+                return;
+            }
+            setStatus(t("install.installing", { board: label || t("install.bootselDrive") }));
+            await firmwareBridge.install({ mountPath, family });
             setStatus(t("install.installComplete"));
         } catch (e) {
             console.error(e);
@@ -284,14 +301,22 @@ export function InstallTab() {
     };
 
     const loading = checking || downloading;
-    const hasAnyCache = FAMILIES.some((family) => cache?.[family]);
-    const canInstall = deviceConnected && !!cachedEntry && !installing && !loading && !!firmwareBridge;
+    const busy = loading || installing;
+    const canInstall = !!firmwareBridge && !busy &&
+        (deviceConnected ? !!cachedEntry : canUpdateRunning && hasAnyCache);
 
     const versionLabel = (entry) => {
         if (!entry) return t("install.notDownloaded");
         if (entry.source === "local") return t("install.localVersion", { file: entry.fileName });
         return entry.version || t("install.unknownError");
     };
+
+    // One line that says what is plugged in, and so what the button will do
+    const device = deviceConnected
+        ? { tone: "ok", text: t("install.deviceBootsel", { board: boardLabel || t("install.bootselDrive") }) }
+        : canUpdateRunning
+            ? { tone: "ok", text: t("install.deviceRunning") }
+            : { tone: "none", text: t("install.deviceNone") };
 
     return (
         <div className="install-root">
@@ -301,11 +326,96 @@ export function InstallTab() {
             )}
 
             <div className="install-grid">
-                <Card className="install-guide-card" title={t("install.connectTitle")}>
+                <Card
+                    className="install-main-card"
+                    title={t("install.writeTitle")}
+                    footer={
+                        <div className="install-actions">
+                            <div className="install-messages">{status}</div>
+                            <button
+                                className={`btn btn--md ${canInstall ? "btn-primary" : "btn-secondary"}`}
+                                disabled={!canInstall}
+                                onClick={handleInstall}
+                            >
+                                {installing && <span className="spinner" />}
+                                {installing
+                                    ? t("install.writingEllipsis")
+                                    : canUpdateRunning
+                                        ? t("install.updateButton")
+                                        : t("install.installButton")}
+                            </button>
+                        </div>
+                    }
+                >
+                    <div className={`install-device install-device--${device.tone}`}>
+                        <span className="install-device__dot" />
+                        {device.text}
+                    </div>
+                    {deviceConnected && !detectedFamily && (
+                        <div className="install-note">{t("install.unknownGeneration")}</div>
+                    )}
+                    {usbDetected && !deviceConnected && (
+                        <div className="install-note">{t("install.usbNotMounted")}</div>
+                    )}
+                    {detectMessage && <div className="install-note">{nl2br(detectMessage)}</div>}
+                    {/* Only worth showing when there is an actual choice to make */}
+                    {deviceConnected && mountCandidates.length > 1 && (
+                        <div className="install-candidate-select">
+                            <div className="install-label">{t("install.selectTarget")}</div>
+                            <CustomSelect
+                                value={devicePath}
+                                onChange={(val) => setDevicePath(val)}
+                                options={mountCandidates.map((c) => ({
+                                    value: c.path,
+                                    label: c.path,
+                                    description:
+                                        c.description ||
+                                        (c.vendorId
+                                            ? `${c.vendorId}:${c.productId}`
+                                            : c.boardId || (c.labelMatched ? "BOOTSEL" : "")),
+                                    icon: c.labelMatched ? <MdOutlineSdCard /> : <MdInsertDriveFile />,
+                                }))}
+                                placeholder={t("install.selectDevicePlaceholder")}
+                                dense
+                                renderLabel={(opt) => (
+                                    <span>
+                                        {opt.label}
+                                        {opt.description ? ` (${opt.description})` : ""}
+                                    </span>
+                                )}
+                            />
+                        </div>
+                    )}
+
+                    <div className="install-versions">
+                        {FAMILIES.map((family) => (
+                            <div
+                                key={family}
+                                className={`install-version${family === detectedFamily ? " install-version--active" : ""}`}
+                            >
+                                <span>{BOARD_LABELS[family]}</span>
+                                <span>{versionLabel(cache?.[family])}</span>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="install-links">
+                        <button className="install-link" disabled={busy || !firmwareBridge} onClick={() => checkLatestFirmware(true)}>
+                            {loading && <span className="spinner" />}
+                            {downloading
+                                ? t("install.downloadingEllipsis")
+                                : checking
+                                    ? t("install.checkingEllipsis")
+                                    : t("install.checkLatest")}
+                        </button>
+                        <button className="install-link" disabled={busy || !firmwareBridge} onClick={loadLocalFirmware}>
+                            {t("install.selectLocalUf2")}
+                        </button>
+                    </div>
+                </Card>
+
+                {/* First install and recovery: nothing on the board answers on serial yet */}
+                <Card className="install-guide-card" title={t("install.manualTitle")}>
                     <div className="install-guide">
-                        <p>
-                            {t("install.connectInstruction", { device: t("common.device") })}
-                        </p>
                         <div className="install-board-figure">
                             <img src={BoardImage} />
                             {/* Upward block arrow (head: width 22, tail: width 7 x length 26) */}
@@ -318,137 +428,6 @@ export function InstallTab() {
                         </p>
                     </div>
                 </Card>
-
-                <div className="install-column">
-                    <Card
-                        title={
-                            <>
-                                <div>{t("install.prepareTitle")}</div>
-                                <button
-                                    disabled={!hasAnyCache || loading || installing}
-                                    className="btn btn-secondary btn--md"
-                                    onClick={clearCache}
-                                >
-                                    {t("install.deleteCachedFirmware")}
-                                </button>
-                            </>
-                        }
-                        footer={
-                            <div className="install-footer-actions">
-                                <button
-                                    className="btn btn-secondary btn--md"
-                                    disabled={loading || !firmwareBridge}
-                                    onClick={checkLatestFirmware}
-                                >
-                                    {loading && <span className="spinner" />}
-                                    {downloading
-                                        ? t("install.downloadingEllipsis")
-                                        : checking
-                                            ? t("install.checkingEllipsis")
-                                            : t("install.checkLatest")}
-                                </button>
-                                <button
-                                    className="btn btn-secondary btn--md"
-                                    disabled={loading || !firmwareBridge}
-                                    onClick={loadLocalFirmware}
-                                >
-                                    {t("install.selectLocalUf2")}
-                                </button>
-                            </div>
-                        }
-                    >
-                        <div className="install-row">
-                            <div className="install-versions">
-                                {FAMILIES.map((family) => (
-                                    <div
-                                        key={family}
-                                        className={`install-version${family === detectedFamily ? " install-version--active" : ""}`}
-                                    >
-                                        {t("install.downloadedVersion", {
-                                            board: BOARD_LABELS[family],
-                                            version: versionLabel(cache?.[family]),
-                                        })}
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    </Card>
-
-                    <Card
-                        title={t("install.writeTitle")}
-                        footer={
-                            <div className="install-actions">
-                                {!deviceConnected && (
-                                    <div className="install-note">
-                                        {t("install.notConnected")}
-                                    </div>
-                                )}
-                                <button
-                                    className={`btn btn--md ${canInstall ? "btn-primary" : "btn-secondary"}`}
-                                    disabled={!canInstall}
-                                    onClick={handleInstall}
-                                >
-                                    {installing ? t("install.writingEllipsis") : t("install.installButton")}
-                                </button>
-                            </div>
-                        }
-                    >
-                        <div className="install-row device">
-                            <div className="install-status">
-                                {boardLabel && !(deviceConnected && mountCandidates.length > 0) && (
-                                    <div className="install-note install-note--board">{t("install.detectedBoard", { board: boardLabel })}</div>
-                                )}
-                                {deviceConnected && !detectedFamily && (
-                                    <div className="install-note">
-                                        {t("install.unknownGeneration")}
-                                    </div>
-                                )}
-                                {deviceConnected && mountCandidates.length > 0 && (
-                                    <div className="install-candidate-select">
-                                        {/* Paths can get long, so the select goes on the line below rather than beside the item name */}
-                                        <div className="install-candidate-select__head">
-                                            <div className="install-label">{t("install.selectTarget")}</div>
-                                            {boardLabel && (
-                                                <div className="install-note install-note--board">
-                                                    {t("install.detectedBoard", { board: boardLabel })}
-                                                </div>
-                                            )}
-                                        </div>
-                                        <CustomSelect
-                                            value={devicePath}
-                                            onChange={(val) => setDevicePath(val)}
-                                            options={mountCandidates.map((c) => ({
-                                                value: c.path,
-                                                label: c.path,
-                                                description:
-                                                    c.description ||
-                                                    (c.vendorId
-                                                        ? `${c.vendorId}:${c.productId}`
-                                                        : c.boardId || (c.labelMatched ? "BOOTSEL" : "")),
-                                                icon: c.labelMatched ? <MdOutlineSdCard /> : <MdInsertDriveFile />,
-                                            }))}
-                                            placeholder={t("install.selectDevicePlaceholder")}
-                                            dense
-                                            renderLabel={(opt) => (
-                                                <span>
-                                                    {opt.label}
-                                                    {opt.description ? ` (${opt.description})` : ""}
-                                                </span>
-                                            )}
-                                        />
-                                    </div>
-                                )}
-                                {usbDetected && !deviceConnected && (
-                                    <div className="install-note">{t("install.usbNotMounted")}</div>
-                                )}
-                                {detectMessage && <div className="install-note">{nl2br(detectMessage)}</div>}
-                            </div>
-                        </div>
-                    </Card>
-                    <div className="install-messages">
-                        {status ? status : ''}
-                    </div>
-                </div>
             </div>
             <div className="install-caption">
                 {t("install.captionLine1")}<br />

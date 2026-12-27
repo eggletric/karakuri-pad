@@ -1,4 +1,4 @@
-// Regenerates the LP manual screenshots of the Config tab.
+// Regenerates the LP manual screenshots of the Config and Install tabs.
 //
 // They are captured from the renderer's dev server (the same React app Electron
 // loads) at the Electron window's minimum content size, with deviceScaleFactor 2 so
@@ -27,11 +27,65 @@ const VIEWPORT_H = VIEWPORT.height;
 const SHOTS = [
   { usbmode: 'procon', lang: 'ja', full: 'dongle-config-switch-ja', closeup: 'cu-config-dongle-switch-ja' },
   { usbmode: 'procon', lang: 'en', full: 'dongle-config-switch-en', closeup: 'cu-config-dongle-switch-en' },
+  { usbmode: 'procon2', lang: 'ja', full: 'dongle-config-switch2-ja', closeup: 'cu-config-dongle-switch2-ja' },
+  { usbmode: 'procon2', lang: 'en', full: 'dongle-config-switch2-en', closeup: 'cu-config-dongle-switch2-en' },
   { usbmode: 'sinput', lang: 'ja', full: 'dongle-config-pc-ja', closeup: 'cu-config-dongle-pc-ja' },
   { usbmode: 'sinput', lang: 'en', full: 'dongle-config-pc-en', closeup: 'cu-config-dongle-pc-en' },
 ];
 
+// The Install tab: what is plugged in (devMock's window.__mockInstall) per shot. The
+// full-window shot keeps the height of the earlier install shots (1130x660 -> 2260x1320).
+const INSTALL_VIEWPORT = { width: 1130, height: 660 };
+const INSTALL_SHOTS = [
+  { state: 'bootsel', full: 'install', card: 'cu-install-main', guide: 'cu-install-manual' },
+  { state: 'running', card: 'cu-install-update' },
+];
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function shootInstall(browser) {
+  const context = await browser.newContext({
+    viewport: INSTALL_VIEWPORT,
+    deviceScaleFactor: 2,
+    colorScheme: 'dark',
+  });
+  for (const lang of ['ja', 'en']) {
+    for (const shot of INSTALL_SHOTS) {
+      const page = await context.newPage();
+      await page.addInitScript(({ lang, state }) => {
+        window.localStorage.setItem('picoLanguage', lang);
+        window.localStorage.setItem('picoWelcomeSeen', '1');
+        window.__mockInstall = state;
+      }, { lang, state: shot.state });
+      await page.goto(BASE, { waitUntil: 'networkidle' });
+      const started = page.getByRole('button', { name: /はじめる|Get started/ });
+      if (await started.count()) await started.first().click().catch(() => {});
+      await page.locator('.chrome-tab', { hasText: /^(インストール|Install)$/ }).first().click();
+
+      // The device line and the auto-fetched firmware versions both have to settle
+      await page.waitForSelector('.install-device--ok', { timeout: 15000 });
+      await page.waitForFunction(
+        () => !document.querySelector('.install-links .spinner') &&
+          [...document.querySelectorAll('.install-version')].every((el) => /v\d/.test(el.textContent)),
+        null, { timeout: 15000 });
+      await page.mouse.move(INSTALL_VIEWPORT.width / 2, INSTALL_VIEWPORT.height - 30);
+      await sleep(400);
+
+      if (shot.full) await page.screenshot({ path: path.join(OUT, `${shot.full}-${lang}.png`) });
+      const clipOf = async (selector) => {
+        const box = await page.locator(selector).first().boundingBox();
+        return { x: box.x, y: box.y, width: box.width, height: box.height };
+      };
+      await page.screenshot({ path: path.join(OUT, `${shot.card}-${lang}.png`), clip: await clipOf('.install-main-card') });
+      if (shot.guide) {
+        await page.screenshot({ path: path.join(OUT, `${shot.guide}-${lang}.png`), clip: await clipOf('.install-guide-card') });
+      }
+      console.log(`captured install (${shot.state}, ${lang})`);
+      await page.close();
+    }
+  }
+  await context.close();
+}
 
 async function main() {
   await mkdir(OUT, { recursive: true });
@@ -108,6 +162,8 @@ async function main() {
     console.log(`captured ${shot.full} / ${shot.closeup}`);
     await page.close();
   }
+
+  await shootInstall(browser);
 
   await browser.close();
   console.log(`\nPNGs written to ${OUT}. Convert them with:\n  cwebp -q 92 <file>.png -o <file>.webp`);

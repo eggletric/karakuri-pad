@@ -58,6 +58,7 @@ const MAIN_MESSAGES = {
         uf2Invalid: "UF2 として認識できないファイルです",
         uf2UnsupportedBoard: "対応していないボード向けの UF2 です",
         bootselDriveMissing: "BOOTSEL のドライブが見つかりません (RPI-RP2 / RP2350 ラベルのストレージをマウントしてください)",
+        runningDeviceMissing: "Karakuri Firmware が動作中のデバイスが見つかりません。",
         firmwareCacheMissing: "保存済みのファームウェアがありません。先に最新版を確認して取得してください。",
         uf2InvalidData: "UF2 として認識できないデータです",
         uf2BoardMismatch: "ボードと UF2 が一致しません（接続中: {board} / UF2: {uf2}）。\nダウンロードしたファイルが対象ボード向けか確認してください。",
@@ -112,6 +113,7 @@ const MAIN_MESSAGES = {
         uf2Invalid: "This file is not a valid UF2",
         uf2UnsupportedBoard: "This UF2 targets an unsupported board",
         bootselDriveMissing: "BOOTSEL drive not found (mount the storage labeled RPI-RP2 / RP2350)",
+        runningDeviceMissing: "No device running Karakuri Firmware was found.",
         firmwareCacheMissing: "No firmware is saved yet. Check for the latest firmware first to download it.",
         uf2InvalidData: "This data is not a valid UF2",
         uf2BoardMismatch: "Board and UF2 do not match (connected: {board} / UF2: {uf2}).\nMake sure the downloaded file targets this board.",
@@ -441,8 +443,9 @@ function createWindow() {
         },
     });
 
-    // WebHID: for the dongle tester. Only the dongle's four identities (SInput / DS4 /
-    // the HORI-compatible Switch pad / the Pro Controller emulation) are eligible; access to
+    // WebHID: for the dongle tester. Only the dongle's five identities (SInput / DS4 /
+    // the HORI-compatible Switch pad / the Pro Controller and Pro Controller 2 emulations)
+    // are eligible; access to
     // any other HID device is denied.
     const isSinputOrDs4 = (d) =>
         d &&
@@ -453,11 +456,13 @@ function createWindow() {
     // plugged in, the unambiguous dongle identities win.
     const isSwitchPad = (d) => d && d.vendorId === 0x0f0d && d.productId === 0x0092;
     const isProconPad = (d) => d && d.vendorId === 0x057e && d.productId === 0x2009;
-    const isDongleHid = (d) => isSinputOrDs4(d) || isSwitchPad(d) || isProconPad(d);
+    // usbmode=procon2 (also a genuine wired Pro Controller 2, same accepted ambiguity)
+    const isProcon2Pad = (d) => d && d.vendorId === 0x057e && d.productId === 0x2069;
+    const isDongleHid = (d) => isSinputOrDs4(d) || isSwitchPad(d) || isProconPad(d) || isProcon2Pad(d);
     win.webContents.session.on("select-hid-device", (event, details, callback) => {
         event.preventDefault();
         const list = details.deviceList || [];
-        const dev = list.find(isSinputOrDs4) || list.find(isProconPad) || list.find(isSwitchPad);
+        const dev = list.find(isSinputOrDs4) || list.find(isProcon2Pad) || list.find(isProconPad) || list.find(isSwitchPad);
         callback(dev ? dev.deviceId : "");
     });
     win.webContents.session.setDevicePermissionHandler(
@@ -2190,6 +2195,10 @@ const FIRMWARE_USB_PAIRS = [
     ["2e8a", "10c6"],   // SInput dongle
     ["054c", "05c4"],   // DualShock 4 dongle
     ["057e", "2009"],   // Pro Controller emulation dongle
+    // Pro Controller 2 emulation dongle. This identity boots without CDC (the console
+    // rejects the composite) and reboots into a layout with CDC about 3 s after a PC
+    // fails to speak the console protocol, so its port shows up several seconds late
+    ["057e", "2069"],
 ];
 
 function matchesFirmwareUsbPair(port) {
@@ -2414,8 +2423,8 @@ ipcMain.handle("pico-serial-send-config", async (_event, cfg) => {
         await writeLine(`btname=${btname}`);
     } else {
         // dongle: the USB identity, the macro recorder switch, and the C/GL/GR mappings
-        // (ds4map for the DS4 identity, switchmap for Switch and Pro Controller)
-        const um = ["ds4", "switch", "procon"].includes(usbmode) ? usbmode : "sinput";
+        // (ds4map for the DS4 identity, switchmap for Switch, Pro Controller and Pro Controller 2)
+        const um = ["ds4", "switch", "procon", "procon2"].includes(usbmode) ? usbmode : "sinput";
         await writeLine(`usbmode=${um}`);
         await writeLine(`macro=${macro === "on" ? "on" : "off"}`);
         if (ds4map) await writeLine(`ds4map=${ds4map}`);
@@ -2899,6 +2908,47 @@ async function runRpiRp2Detection() {
 
 ipcMain.handle("pico-firmware-detect", async () => {
     return detectRpiRp2Mount();
+});
+
+// Devices running Karakuri Firmware (matched on its own USB identities only: the 1200 bps
+// touch below must never be sent to some other serial device)
+async function listRunningFirmwarePorts() {
+    try {
+        const ports = await SerialPort.list();
+        return ports
+            .filter((p) => matchPathForPlatform(p.path) && matchesFirmwareUsbPair(p))
+            .map((p) => ({ path: p.path }));
+    } catch (e) {
+        console.error("[UF2] listing running devices failed:", e);
+        return [];
+    }
+}
+
+ipcMain.handle("pico-firmware-running-ports", async () => listRunningFirmwarePorts());
+
+// Sends a running device into its UF2 bootloader without touching the board: the firmware's
+// USB serial reboots into BOOTSEL when the port is opened at 1200 bps and closed again
+// (the "1200 bps touch" of the Arduino-Pico core). Our own serial connection is closed
+// first, or the port would be busy.
+ipcMain.handle("pico-firmware-enter-bootloader", async (_event, payload = {}) => {
+    const ports = await listRunningFirmwarePorts();
+    const wanted = typeof payload?.path === "string" ? payload.path : "";
+    const target = wanted ? ports.find((p) => p.path === wanted) : ports[0];
+    if (!target) throw new Error(tr("runningDeviceMissing"));
+
+    await cleanupSerial();
+    await new Promise((resolve, reject) => {
+        const port = new SerialPort({ path: target.path, baudRate: 1200 }, (err) => {
+            if (err) {
+                reject(err);
+                return;
+            }
+            // The device may drop off the bus as soon as it sees the close, so a failing
+            // close is the expected outcome as much as a clean one
+            setTimeout(() => port.close(() => resolve()), 150);
+        });
+    });
+    return { path: target.path };
 });
 
 // ===== Firmware cache =====

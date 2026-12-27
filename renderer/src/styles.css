@@ -369,13 +369,13 @@ textarea.form-control--sm {
     top: calc(100% + 4px);
     left: 0;
     width: 100%;
-    max-height: 240px;
+    max-height: 288px;
     background: var(--bg-raised);
     border: 1px solid var(--border);
     border-radius: 10px;
     box-shadow: 0 16px 30px rgba(0, 0, 0, 0.35);
     overflow-y: auto;
-    /* Above Config's disconnected overlay (z-index: 30), so the header's port select
+    /* Above the settings panel's cover loading (z-index: 20), so the header's port select
        dropdown is not hidden when it opens into the overlay's area.
        (A select covered by the overlay cannot be clicked, so raising this changes nothing there) */
     z-index: 40;
@@ -385,6 +385,15 @@ textarea.form-control--sm {
 .custom-select--up .custom-select__menu {
     top: auto;
     bottom: calc(100% + 4px);
+}
+
+.custom-select__group {
+    padding: 8px 12px 3px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+    cursor: default;
+    user-select: none;
 }
 
 .custom-select__divider {
@@ -674,7 +683,7 @@ textarea.form-control--sm {
     position: fixed;
     left: 7px;
     bottom: 7px;
-    /* Above Config's disconnected overlay (30), below the select dropdown (40) */
+    /* Above the settings panel's cover loading (20), below the select dropdown (40) */
     z-index: 35;
     appearance: none;
     display: flex;
@@ -3149,36 +3158,19 @@ textarea.form-control--sm {
     gap: 24px;
     height: 100%;
     box-sizing: border-box;
-    position: relative;   /* the reference for the disconnected overlay */
+    position: relative;
 }
 
-/* The translucent layer covering the settings panel and serial monitor while serial is
-   disconnected. It does not hide them: the UI stays faintly visible, only input is blocked */
-.config-disabled-overlay {
-    position: absolute;
-    top: 5px;
-    bottom: 8px;
-    /* Stretched to the full window width horizontally (.page is overflow: hidden, so the excess is clipped) */
-    left: 50%;
-    transform: translateX(-50%);
-    width: 100vw;
-    z-index: 30;   /* above the panel's UI, below the select dropdown (z-index: 40) */
-    background: rgba(6, 8, 14, 0.55);
-    backdrop-filter: blur(0.8px);
-    color: var(--text-main);
-    font-size: 17px;
-    font-weight: 600;
-    text-align: center;
+/* Serial disconnected: the settings panel and serial monitor stay visible but dimmed.
+   Input is blocked by the inert attribute on the container, so nothing has to cover them */
+.config-container > * {
+    transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.config-container.is-locked > * {
+    opacity: 0.38;
+    filter: saturate(0.5);
     user-select: none;
-}
-
-/* The message sits slightly above dead centre (the panel's optical centre) */
-.config-disabled-overlay__text {
-    position: absolute;
-    top: 38%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    padding: 0 16px;
 }
 
 .config-header {
@@ -3195,7 +3187,7 @@ textarea.form-control--sm {
 .config-cover-loading {
     position: absolute;
     inset: 0;
-    z-index: 20;   /* above the panel's UI, below the disconnected overlay (30) and dropdowns (40) */
+    z-index: 20;   /* above the panel's UI, below dropdowns (40) */
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -3208,7 +3200,7 @@ textarea.form-control--sm {
     font-weight: 600;
     color: var(--text-main);
     user-select: none;
-    /* No fade-in: this sits beneath the disconnected overlay before that lifts, and a
+    /* No fade-in: this is mounted while the panel is still locked (dimmed), and a
        fade would leave the panel half-exposed for its duration */
 }
 
@@ -3268,6 +3260,17 @@ textarea.form-control--sm {
 
 .config-conn-bar .status {
     font-size: 20px;
+}
+
+/* Serial disconnected: the connection bar is the one thing to act on, so it carries the accent */
+.config-conn-bar.is-attention {
+    border-color: var(--accent-border);
+    box-shadow: var(--accent-glow);
+}
+
+.config-conn-note--prompt {
+    color: var(--accent);
+    font-weight: 600;
 }
 
 /* The permanent note just below the connection bar */
@@ -3517,21 +3520,26 @@ textarea.form-control--sm {
     gap: 12px;
 }
 
+
+/* The BOOTSEL guidance on the left. Laid out to look like the cards in the right column */
 .install-grid {
     display: flex;
     justify-content: center;
     align-items: flex-start;
-
-    /* display: flex; */
-    gap: 24px;
-    /* align-items: center; */
-    /* flex-direction: column; */
+    flex-wrap: wrap;
+    gap: 20px;
 }
 
-/* The BOOTSEL guidance on the left. Laid out to look like the cards in the right column */
+.install-main-card {
+    flex: 0 0 auto;
+    width: 460px;
+    max-width: 100%;
+}
+
 .install-guide-card {
     flex: 0 0 auto;
-    width: 440px;
+    width: 460px;
+    max-width: 100%;
 }
 
 .install-guide {
@@ -3569,24 +3577,6 @@ textarea.form-control--sm {
     margin: 6px 0;
     font-size: 13px;
     line-height: 1.7;
-}
-
-.install-column {
-    width: 440px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-}
-
-.install-column .card-header {
-    display: flex;
-    justify-content: space-between;
-}
-
-.install-grid .card {
-    flex-grow: 1;
-    flex-shrink: 0;
-    flex-basis: auto;
 }
 
 .install-row {
@@ -3646,7 +3636,7 @@ textarea.form-control--sm {
 .install-actions {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
     gap: 12px;
     width: 100%;
 }
@@ -3655,8 +3645,73 @@ textarea.form-control--sm {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
     font-size: 13px;
     color: var(--text-dim);
+}
+
+.install-version {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+/* What is plugged in: one line with a status dot */
+.install-device {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-dim);
+}
+
+.install-device__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--border-strong);
+    flex-shrink: 0;
+}
+
+.install-device--ok {
+    color: var(--text-main);
+}
+
+.install-device--ok .install-device__dot {
+    background: var(--success);
+    box-shadow: 0 0 6px var(--success);
+}
+
+/* The firmware housekeeping actions: text links, so the one real button stands alone */
+.install-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-top: 8px;
+}
+
+.install-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    color: var(--accent);
+    cursor: pointer;
+}
+
+.install-link:hover:not(:disabled) {
+    text-decoration: underline;
+}
+
+.install-link:disabled {
+    color: var(--text-faint);
+    cursor: default;
 }
 
 /* The generation of the board that is plugged in right now */
@@ -3732,12 +3787,12 @@ textarea.form-control--sm {
 }
 
 .install-messages {
-    margin: 1px 8px 8px;
+    flex: 1;
+    min-width: 0;
     font-size: 12px;
-    color: #f0f0f0;
-    opacity: 0.9;
-    text-align: right;
-    height: 18px;
+    color: var(--text-dim);
+    text-align: left;
+    white-space: pre-line;
 }
 
 /* The footnote at the bottom. Kept in an unassertive note style so it blends with the cards */
@@ -4083,4 +4138,40 @@ textarea.form-control--sm {
     border-color: var(--border-strong);
     background: transparent;
     color: var(--text-dim);
+}
+
+/* Controller test: an element lit by a GL/GR assignment rather than by its own button */
+.p2v-btn.is-on.is-mapped,
+.p2v-dpad__arm.is-on.is-mapped {
+    color: var(--warning);
+    border-color: rgba(255, 194, 61, 0.55);
+    background: rgba(255, 194, 61, 0.12);
+    box-shadow: 0 0 10px rgba(255, 194, 61, 0.40);
+}
+.p2v-stick.is-on.is-mapped {
+    border-color: rgba(255, 194, 61, 0.55);
+}
+.p2v-shoulder-border.is-on.is-mapped {
+    stroke: rgba(255, 194, 61, 0.55);
+    filter: drop-shadow(0 0 5px rgba(255, 194, 61, 0.45));
+}
+.p2v-shoulder-label.is-on.is-mapped {
+    fill: var(--warning);
+}
+.dongle-test-legend {
+    display: flex;
+    gap: 14px;
+    font-size: 11px;
+    color: var(--text-dim);
+}
+.dongle-test-legend__swatch {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 5px;
+    background: var(--accent);
+}
+.dongle-test-legend__swatch--mapped {
+    background: var(--warning);
 }

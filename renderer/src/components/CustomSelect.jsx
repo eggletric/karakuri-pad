@@ -193,7 +193,14 @@ export function CustomSelect({
                     )}
                     {normalizedOptions.map((opt, idx) => {
                         if (opt?.isDivider) {
-                            return <div key={opt.key ?? idx} className="custom-select__divider" role="separator" />;
+                            // A divider with a label is a group heading (not selectable either)
+                            return opt.label ? (
+                                <div key={opt.key ?? idx} className="custom-select__group" role="presentation">
+                                    {opt.label}
+                                </div>
+                            ) : (
+                                <div key={opt.key ?? idx} className="custom-select__divider" role="separator" />
+                            );
                         }
 
                         const isSelected = opt.value === value;

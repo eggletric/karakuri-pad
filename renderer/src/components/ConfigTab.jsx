@@ -93,6 +93,7 @@ const FIRMWARE_USB_IDS = [
     { vid: "2e8a", pid: "10c6" },   // SInput dongle
     { vid: "054c", pid: "05c4" },   // DualShock 4 dongle
     { vid: "057e", pid: "2009" },   // Pro Controller emulation dongle
+    { vid: "057e", pid: "2069" },   // Pro Controller 2 emulation dongle
 ];
 
 const matchesFirmwareUsbIds = (port) => {
@@ -133,9 +134,14 @@ export function ConfigTab() {
     // The dongle macro recorder (FW: macro=on|off). While on, the C button is the recorder's
     // control button and is never forwarded to the host, so its DS4 mapping is meaningless.
     const [dongleMacro, setDongleMacro] = useState(false);
-    // The same three assignments for usbmode=switch and usbmode=procon (FW: switchmap).
+    // The same three assignments for usbmode=switch, procon and procon2 (FW: switchmap).
     // Kept separate from ds4map because the identities have entirely different button sets.
     const [swMapC, setSwMapC] = useState("none");
+    // usbmode=procon2 exists only on newer firmware, which answers CFG GET with p2fw= /
+    // p2dsp= (the controller firmware version it reports to the console; the firmware
+    // follows the real controller by itself, so the app never writes them). The
+    // choice is hidden without those lines.
+    const [procon2Supported, setProcon2Supported] = useState(false);
     // GL/GR are no longer per-identity tokens: the firmware stores one button mask per
     // paddle that applies in every usbmode (FW: glmap= / grmap=, "none" or "a+up" form).
     // The ds4map/switchmap GL/GR halves are written as none so an old value cannot
@@ -161,8 +167,8 @@ export function ConfigTab() {
     // Safety valve for the cover loading below: an old firmware that never answers
     // CFG GET would otherwise leave the settings panel covered forever
     const [cfgWaitExpired, setCfgWaitExpired] = useState(false);
-    // True while handleOpen is in flight; pre-mounts the cover loading beneath the
-    // disconnected overlay so their swap can never leave the panel exposed
+    // True while handleOpen is in flight; pre-mounts the cover loading while the panel is
+    // still locked, so unlocking can never leave the panel exposed
     const [connecting, setConnecting] = useState(false);
     // The usbmode the device is currently running in. Tracked because changing the dongle's
     // gamepad flavour also changes the USB identity and therefore requires a restart
@@ -177,6 +183,19 @@ export function ConfigTab() {
 
     const ds4MapSelectOptions = React.useMemo(() => ds4MapOptions(t), [t]);
     const switchMapSelectOptions = React.useMemo(() => switchMapOptions(t), [t]);
+    // Grouped by what the dongle plugs into. procon2 only where the firmware has it
+    const usbModeSelectOptions = React.useMemo(() => [
+        { type: "divider", key: "g-pc", label: t("config.usbGroupPc") },
+        { value: "sinput", label: t("config.usbModeSinput") },
+        { value: "ds4", label: t("config.usbModeDs4") },
+        { type: "divider", key: "g-switch", label: t("config.usbGroupSwitch") },
+        { value: "switch", label: t("config.usbModeSwitch") },
+        { value: "procon", label: t("config.usbModeProcon") },
+        ...(procon2Supported ? [
+            { type: "divider", key: "g-switch2", label: t("config.usbGroupSwitch2") },
+            { value: "procon2", label: t("config.usbModeProcon2") },
+        ] : []),
+    ], [t, procon2Supported]);
 
     // Port list and status polling
     useEffect(() => {
@@ -307,7 +326,7 @@ export function ConfigTab() {
                     collecting = true;
                     tmp = {
                         mode: "bt", btname: "", usbmode: "sinput", ds4map: "", switchmap: "", macro: "off",
-                        glmap: null, grmap: null,
+                        glmap: null, grmap: null, p2fw: null, p2dsp: null,
                         ssid: "", pass: "", ip: "", port: "", gateway: "", subnet: "",
                     };
                     continue;
@@ -320,6 +339,7 @@ export function ConfigTab() {
                             tmp.usbmode === "ds4" ? "ds4"
                                 : tmp.usbmode === "switch" ? "switch"
                                 : tmp.usbmode === "procon" ? "procon"
+                                : tmp.usbmode === "procon2" ? "procon2"
                                 : "sinput";
                         setDeviceMode(parsedMode);
                         setDeviceUsbMode(parsedUsbMode);
@@ -347,6 +367,7 @@ export function ConfigTab() {
                             setGrMap(supported ? (tmp.grmap || "none") : "none");
                         }
                         setDongleMacro(tmp.macro === "on");
+                        setProcon2Supported(tmp.p2fw !== null && tmp.p2dsp !== null);
                         setSsid(tmp.ssid || "");
                         setPassword(tmp.pass || "");
                         setIp(tmp.ip || "");
@@ -382,6 +403,10 @@ export function ConfigTab() {
                         tmp.glmap = trimmed.substring(6).toLowerCase();
                     } else if (trimmed.startsWith("grmap=")) {
                         tmp.grmap = trimmed.substring(6).toLowerCase();
+                    } else if (trimmed.startsWith("p2fw=")) {
+                        tmp.p2fw = trimmed.substring(5);
+                    } else if (trimmed.startsWith("p2dsp=")) {
+                        tmp.p2dsp = trimmed.substring(6);
                     } else if (trimmed.startsWith("macro=")) {
                         tmp.macro = trimmed.substring(6).toLowerCase();
                     } else if (trimmed.startsWith("ssid=")) {
@@ -447,8 +472,8 @@ export function ConfigTab() {
             return;
         }
         setBusy(true);
-        // Lay the cover loading under the disconnected overlay right now, so the settings
-        // panel is never exposed between that overlay lifting and the cover appearing
+        // Mount the cover loading right now, while the panel is still locked, so the settings
+        // panel is never exposed between the lock lifting and the cover appearing
         setConnecting(true);
         try {
             await bridge.openPort(selectedPath);
@@ -729,7 +754,7 @@ export function ConfigTab() {
 
             <div className="config-header">
                 {/* Connection bar (reuses the existing conn-bar-one / conn-status classes as-is) */}
-                <div className="config-conn-bar">
+                <div className={`config-conn-bar${serialState.open ? "" : " is-attention"}`}>
                     <div className="conn-status">
                         <span style={{ marginTop: -5 }}>USB: {status} </span>
                         <span className={"status " + status}>{statusDot}</span>
@@ -774,19 +799,23 @@ export function ConfigTab() {
                     })()}
                 </div>
                 {/* What happens on a mode change is explained permanently (a write restarts the device automatically) */}
-                <div className="config-conn-note">
-                    {t("config.modeChangeNote")}
-                </div>
-            </div>
-            <div className="config-container">
-                {/* While disconnected, the settings panel and the serial monitor are disabled behind a translucent overlay */}
-                {!serialState.open && (
-                    <div className="config-disabled-overlay">
-                        <span className="config-disabled-overlay__text">
-                            {t("config.overlayConnectFirst")}
-                        </span>
+                {serialState.open ? (
+                    <div className="config-conn-note">
+                        {t("config.modeChangeNote")}
+                    </div>
+                ) : (
+                    <div className="config-conn-note config-conn-note--prompt">
+                        {t("config.overlayConnectFirst")}
                     </div>
                 )}
+            </div>
+            {/* While disconnected, the settings panel and the serial monitor stay on screen but
+                dimmed and inert (no pointer, no keyboard focus): nothing is laid over them, and
+                the prompt to connect sits with the connection bar above */}
+            <div
+                className={`config-container${serialState.open ? "" : " is-locked"}`}
+                inert={!serialState.open}
+            >
                 <div className="config-left">
                     {/* The connection settings panel (BT / Wi-Fi / dongle switch).
                         A cover loading sits on top until the CFG GET reply fills the form */}
@@ -895,31 +924,24 @@ export function ConfigTab() {
                                             {t("config.dongleTestButton")}
                                         </button>
                                     </div>
-                                    {/* Short labels on one row; only the selected flavour's detail is shown below,
-                                        which keeps the panel from growing a line per choice */}
-                                    <div style={{ display: "flex", gap: 16, padding: "9px 0 4px 12px", flexWrap: "wrap" }}>
-                                        {[
-                                            ["sinput", t("config.usbModeSinput")],
-                                            ["ds4", t("config.usbModeDs4")],
-                                            ["switch", t("config.usbModeSwitch")],
-                                            ["procon", t("config.usbModeProcon")],
-                                        ].map(([value, label]) => (
-                                            <label key={value} className="cfg-radio-label">
-                                                <input
-                                                    type="radio"
-                                                    name="cfg-usb-mode"
-                                                    checked={usbMode === value}
-                                                    onChange={() => setUsbMode(value)}
-                                                />
-                                                {label}
-                                            </label>
-                                        ))}
+                                    {/* One select grouped by what the dongle plugs into; only the
+                                        selected flavour's detail is shown below */}
+                                    <div style={{ maxWidth: 240, paddingTop: 8 }}>
+                                        <CustomSelect
+                                            dense
+                                            value={usbMode}
+                                            onChange={setUsbMode}
+                                            options={usbModeSelectOptions}
+                                            aria-label="Gamepad mode"
+                                        />
                                     </div>
                                     <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-dim)", lineHeight: 1.6 }}>
                                         {t(usbMode === "ds4" ? "config.usbModeDs4Desc"
                                             : usbMode === "switch" ? "config.usbModeSwitchDesc"
                                             : usbMode === "procon" ? "config.usbModeProconDesc"
+                                            : usbMode === "procon2" ? "config.usbModeProcon2Desc"
                                             : "config.usbModeSinputDesc")}<br />
+                                        {usbMode === "procon2" && (<>{t("config.usbModeProcon2PortNote")}<br /></>)}
                                         {t("config.dongleCalibrationNote")}
                                     </div>
                                 </div>
@@ -941,7 +963,7 @@ export function ConfigTab() {
                                         </button>
                                     </div>
                                 </div>
-                                {(usbMode === "switch" || usbMode === "procon") && (
+                                {(usbMode === "switch" || usbMode === "procon" || usbMode === "procon2") && (
                                     <div className="cfg-field" style={{ marginBottom: 15 }}>
                                         {/* Same rule as under DS4: while the macro recorder is on, C is its control
                                             button and never reaches the host, so only the note is shown */}

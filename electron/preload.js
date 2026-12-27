@@ -90,6 +90,8 @@ contextBridge.exposeInMainWorld("picoSerial", {
 
 contextBridge.exposeInMainWorld("picoFirmware", {
     detect: () => ipcRenderer.invoke("pico-firmware-detect"),
+    runningPorts: () => ipcRenderer.invoke("pico-firmware-running-ports"),
+    enterBootloader: (payload) => ipcRenderer.invoke("pico-firmware-enter-bootloader", payload),
     fetchLatest: () => ipcRenderer.invoke("pico-firmware-latest"),
     downloadFirmware: (payload) => ipcRenderer.invoke("pico-firmware-download", payload),
     loadLocalFirmware: () => ipcRenderer.invoke("pico-firmware-load-local"),

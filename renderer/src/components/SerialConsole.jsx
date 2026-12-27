@@ -160,13 +160,30 @@ export default function SerialConsole({ bridge, serialState, onReset, clearSigna
         if (!bridge || typeof bridge.onData !== "function") return;
         if (!instance) return;
 
+        // The controller tester's own traffic ("[DTEST] ..." lines, up to 20 a second) is
+        // machine-to-machine and would bury everything else, so those lines are left out.
+        // Chunks do not end on line boundaries: the unfinished tail waits for the next one.
+        let pending = "";
         const unsubscribe = bridge.onData((chunk) => {
-            // Show the Pico -> PC data in the terminal as-is
-            const text =
-                typeof chunk === "string"
-                    ? chunk.replace(/\n/g, "\r\n")
-                    : String(chunk);
-            instance.write(text);
+            pending += typeof chunk === "string" ? chunk : String(chunk);
+            const cut = pending.lastIndexOf("\n");
+            // A partial line that cannot become a [DTEST] line any more is shown right away
+            // (prompts and progress output do not always end with a newline)
+            const tail = cut >= 0 ? pending.slice(cut + 1) : pending;
+            const holdTail = "[DTEST]".startsWith(tail.slice(0, 7)) || tail.startsWith("[DTEST]");
+            let text = cut >= 0 ? pending.slice(0, cut + 1) : "";
+            if (holdTail) {
+                pending = tail;
+            } else {
+                text += tail;
+                pending = "";
+            }
+            if (!text) return;
+            const shown = text
+                .split("\n")
+                .filter((line) => !line.startsWith("[DTEST]"))
+                .join("\n");
+            if (shown) instance.write(shown.replace(/\n/g, "\r\n"));
         });
 
         return () => {
